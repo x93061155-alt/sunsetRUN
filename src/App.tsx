@@ -4,15 +4,17 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { RotateCw, X } from 'lucide-react';
 import { GameHud } from './components/GameHud';
 import { GameOverlays } from './components/GameOverlays';
 import { SoundEngine } from './game/audio';
 import { RunnerEngine } from './game/engine';
-import { CharacterId, GamePhase, HudSnapshot } from './game/types';
+import { CharacterId, DifficultyId, GamePhase, HudSnapshot } from './game/types';
 
 const INITIAL_HUD: HudSnapshot = {
   distance: 0,
   bestDistance: 0,
+  bestByDifficulty: { easy: 0, medium: 0, hard: 0 },
   score: 0,
   shards: 0,
   shardStreak: 0,
@@ -22,21 +24,32 @@ const INITIAL_HUD: HudSnapshot = {
   dashRatio: 1,
   biomeLabel: 'Dusk Phase',
   characterId: 'strider',
+  difficulty: 'medium',
+  scoreMultiplier: 1,
   isNewBest: false,
   deathReason: '',
 };
 
 const CHARACTER_ORDER: CharacterId[] = ['strider', 'solaris', 'vespera'];
 
+interface ActiveTouch {
+  startX: number;
+  startY: number;
+  side: 'left' | 'right';
+  triggeredGesture: boolean;
+  slidingActive: boolean;
+}
+
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<RunnerEngine | null>(null);
   const soundRef = useRef<SoundEngine | null>(null);
-  const touchStartYRef = useRef<number | null>(null);
+  const activeTouchesRef = useRef<Map<number, ActiveTouch>>(new Map());
 
   const [phase, setPhase] = useState<GamePhase>('TITLE_MENU');
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [selectedCharacter, setSelectedCharacter] = useState<CharacterId>('strider');
+  const [selectedDifficulty, setSelectedDifficulty] = useState<DifficultyId>('medium');
   const [muted, setMuted] = useState<boolean>(() => {
     try {
       return localStorage.getItem('suncrest_run_muted') === 'true';
@@ -45,10 +58,20 @@ export default function App() {
     }
   });
   const [isTouchDevice, setIsTouchDevice] = useState<boolean>(false);
+  const [isNarrowPortrait, setIsNarrowPortrait] = useState<boolean>(false);
+  const [portraitDismissed, setPortraitDismissed] = useState<boolean>(false);
 
   useEffect(() => {
-    const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-    setIsTouchDevice(coarse || 'ontouchstart' in window);
+    const updateDeviceState = () => {
+      const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+      const smallViewport = window.innerWidth < 1024;
+      setIsTouchDevice(coarse || smallViewport || 'ontouchstart' in window);
+      setIsNarrowPortrait(window.innerWidth < 640 && window.innerHeight > window.innerWidth);
+    };
+
+    updateDeviceState();
+    window.addEventListener('resize', updateDeviceState);
+    return () => window.removeEventListener('resize', updateDeviceState);
   }, []);
 
   useEffect(() => {
@@ -67,23 +90,34 @@ export default function App() {
     );
     engineRef.current = engine;
     setSelectedCharacter(engine.getCharacterId());
+    setSelectedDifficulty(engine.getDifficultyId());
     engine.startLoop();
 
+    const activeTouches = activeTouchesRef.current;
     const handleResize = () => engine.resize();
     const handleBlur = () => {
+      activeTouches.clear();
       engine.clearInputs();
     };
     const handleVisibility = () => {
       if (document.hidden && engine.getPhase() === 'PLAYING') {
+        activeTouches.clear();
         engine.pauseGame();
       }
     };
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && canvas.parentElement) {
+      resizeObserver = new ResizeObserver(() => engine.resize());
+      resizeObserver.observe(canvas.parentElement);
+    }
 
     window.addEventListener('resize', handleResize);
     window.addEventListener('blur', handleBlur);
     document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
+      resizeObserver?.disconnect();
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('blur', handleBlur);
       document.removeEventListener('visibilitychange', handleVisibility);
@@ -102,6 +136,11 @@ export default function App() {
   const handleSelectCharacter = useCallback((id: CharacterId) => {
     setSelectedCharacter(id);
     engineRef.current?.setCharacter(id);
+  }, []);
+
+  const handleSelectDifficulty = useCallback((id: DifficultyId) => {
+    setSelectedDifficulty(id);
+    engineRef.current?.setDifficulty(id);
   }, []);
 
   useEffect(() => {
@@ -212,43 +251,106 @@ export default function App() {
   }, [handleSelectCharacter, handleToggleMute]);
 
   const handleStart = useCallback(() => {
+    activeTouchesRef.current.clear();
     engineRef.current?.startGame();
   }, []);
 
   const handleResume = useCallback(() => {
+    activeTouchesRef.current.clear();
     engineRef.current?.resumeGame();
   }, []);
 
   const handleReturnTitle = useCallback(() => {
+    activeTouchesRef.current.clear();
     engineRef.current?.returnToTitle();
   }, []);
 
   const handlePause = useCallback(() => {
+    activeTouchesRef.current.clear();
     engineRef.current?.pauseGame();
   }, []);
 
+  const showPortraitBanner = isNarrowPortrait && !portraitDismissed && phase !== 'PAUSED' && phase !== 'GAME_OVER';
+
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-slate-950">
+    <main className="relative h-[100dvh] w-[100dvw] overflow-hidden bg-slate-950 select-none touch-none">
+      {/* Isolated Canvas Mount with Split-Screen Multi-Touch & Gesture Support */}
       <div
-        className="h-full w-full"
+        className="h-full w-full touch-none"
         onTouchStart={(e) => {
           setIsTouchDevice(true);
           if (phase !== 'PLAYING') return;
-          const touch = e.touches[0];
-          if (touch) {
-            touchStartYRef.current = touch.clientY;
+
+          const midX = window.innerWidth * 0.5;
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
+            const side: 'left' | 'right' = t.clientX < midX ? 'left' : 'right';
+            activeTouchesRef.current.set(t.identifier, {
+              startX: t.clientX,
+              startY: t.clientY,
+              side,
+              triggeredGesture: false,
+              slidingActive: false,
+            });
+            if (side === 'left') {
+              engineRef.current?.pressJump();
+            }
           }
         }}
         onTouchMove={(e) => {
-          if (phase !== 'PLAYING' || touchStartYRef.current === null) return;
-          const touch = e.touches[0];
-          if (touch && touch.clientY - touchStartYRef.current > 28) {
-            engineRef.current?.pressSlide(true);
+          if (phase !== 'PLAYING') return;
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
+            const state = activeTouchesRef.current.get(t.identifier);
+            if (!state || state.side !== 'right' || state.triggeredGesture) continue;
+
+            const dx = t.clientX - state.startX;
+            const dy = t.clientY - state.startY;
+
+            if (dy > 26 && Math.abs(dy) >= Math.abs(dx)) {
+              state.triggeredGesture = true;
+              state.slidingActive = true;
+              engineRef.current?.pressSlide(true);
+            } else if (dx > 32 && Math.abs(dx) > Math.abs(dy)) {
+              state.triggeredGesture = true;
+              engineRef.current?.pressDash();
+            }
           }
         }}
-        onTouchEnd={() => {
-          touchStartYRef.current = null;
-          engineRef.current?.pressSlide(false);
+        onTouchEnd={(e) => {
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
+            const state = activeTouchesRef.current.get(t.identifier);
+            activeTouchesRef.current.delete(t.identifier);
+
+            if (state?.side === 'left') {
+              const anyLeftActive = Array.from(activeTouchesRef.current.values()).some(
+                (item) => item.side === 'left'
+              );
+              if (!anyLeftActive) {
+                engineRef.current?.releaseJump();
+              }
+            } else if (state?.slidingActive) {
+              const anySlideActive = Array.from(activeTouchesRef.current.values()).some(
+                (item) => item.slidingActive
+              );
+              if (!anySlideActive) {
+                engineRef.current?.pressSlide(false);
+              }
+            }
+          }
+        }}
+        onTouchCancel={(e) => {
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
+            const state = activeTouchesRef.current.get(t.identifier);
+            activeTouchesRef.current.delete(t.identifier);
+            if (state?.side === 'left') {
+              engineRef.current?.releaseJump();
+            } else if (state?.slidingActive) {
+              engineRef.current?.pressSlide(false);
+            }
+          }
         }}
         onPointerDown={(e) => {
           if (phase === 'PLAYING' && e.pointerType === 'mouse') {
@@ -263,6 +365,24 @@ export default function App() {
       >
         <canvas ref={canvasRef} className="block h-full w-full" />
       </div>
+
+      {/* Gentle Dismissible Portrait Orientation Banner */}
+      {showPortraitBanner && (
+        <div className="pointer-events-none absolute top-3 inset-x-3 z-30 flex justify-center">
+          <div className="pointer-events-auto flex items-center gap-2 rounded-md bg-slate-950/85 border border-amber-400/40 px-3 py-1.5 text-xs font-medium text-amber-100 shadow-lg">
+            <RotateCw className="h-3.5 w-3.5 text-amber-300 shrink-0" />
+            <span>Rotate to Landscape for Best View</span>
+            <button
+              type="button"
+              onClick={() => setPortraitDismissed(true)}
+              aria-label="Dismiss orientation hint"
+              className="ml-1 rounded p-0.5 text-slate-300 hover:text-white cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {phase === 'PLAYING' && (
         <GameHud
@@ -283,8 +403,11 @@ export default function App() {
         phase={phase}
         hud={hud}
         muted={muted}
+        isTouchDevice={isTouchDevice}
         selectedCharacter={selectedCharacter}
+        selectedDifficulty={selectedDifficulty}
         onSelectCharacter={handleSelectCharacter}
+        onSelectDifficulty={handleSelectDifficulty}
         onStart={handleStart}
         onResume={handleResume}
         onRestart={handleStart}

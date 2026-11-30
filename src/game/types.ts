@@ -31,8 +31,8 @@ export const CHARACTERS: Record<CharacterId, CharacterConfig> = {
     scarfColor: '#EF4444',
     trailColor: '#38BDF8',
     maxJumps: 2,
-    dashDuration: 0.22,
-    dashCooldown: 2.3,
+    dashDuration: 0.2,
+    dashCooldown: 1.35,
     magnetRadius: 0,
     canGlide: false,
   },
@@ -47,9 +47,9 @@ export const CHARACTERS: Record<CharacterId, CharacterConfig> = {
     scarfColor: '#FBBF24',
     trailColor: '#FB923C',
     maxJumps: 2,
-    dashDuration: 0.34,
-    dashCooldown: 1.85,
-    magnetRadius: 185,
+    dashDuration: 0.28,
+    dashCooldown: 1.05,
+    magnetRadius: 195,
     canGlide: false,
   },
   vespera: {
@@ -63,8 +63,8 @@ export const CHARACTERS: Record<CharacterId, CharacterConfig> = {
     scarfColor: '#22D3EE',
     trailColor: '#06B6D4',
     maxJumps: 3,
-    dashDuration: 0.22,
-    dashCooldown: 2.2,
+    dashDuration: 0.2,
+    dashCooldown: 1.3,
     magnetRadius: 0,
     canGlide: true,
   },
@@ -145,7 +145,7 @@ export interface Particle {
   maxLife: number;
   color: string;
   gravity: number;
-  kind: 'dust' | 'spark' | 'shard' | 'debris' | 'ember';
+  kind: 'dust' | 'spark' | 'shard' | 'debris' | 'ember' | 'ring';
 }
 
 export interface FloatingText {
@@ -188,9 +188,72 @@ export interface ShootingStar {
   length: number;
 }
 
+export type DifficultyId = 'easy' | 'medium' | 'hard';
+
+export interface DifficultyConfig {
+  id: DifficultyId;
+  name: string;
+  subtitle: string;
+  scoreMultiplier: number;
+  baseSpeed: number;
+  speedStep50: number;
+  maxSpeed: number;
+  dashCooldownScale: number;
+  gravity: number;
+  jumpVelocity: number;
+  doubleJumpVelocity: number;
+  gantryClearanceOffset: number;
+}
+
+export const DIFFICULTIES: Record<DifficultyId, DifficultyConfig> = {
+  easy: {
+    id: 'easy',
+    name: 'Easy',
+    subtitle: 'Chill Sunset',
+    scoreMultiplier: 1,
+    baseSpeed: 500,
+    speedStep50: 16,
+    maxSpeed: 790,
+    dashCooldownScale: 0.72,
+    gravity: 3900,
+    jumpVelocity: -1150,
+    doubleJumpVelocity: -1030,
+    gantryClearanceOffset: 14,
+  },
+  medium: {
+    id: 'medium',
+    name: 'Medium',
+    subtitle: 'Classic Suncrest',
+    scoreMultiplier: 1,
+    baseSpeed: 650,
+    speedStep50: 26,
+    maxSpeed: 1180,
+    dashCooldownScale: 1,
+    gravity: 4200,
+    jumpVelocity: -1120,
+    doubleJumpVelocity: -980,
+    gantryClearanceOffset: 0,
+  },
+  hard: {
+    id: 'hard',
+    name: 'Hard',
+    subtitle: 'Starlight Overdrive · 1.5x',
+    scoreMultiplier: 1.5,
+    baseSpeed: 780,
+    speedStep50: 38,
+    maxSpeed: 1480,
+    dashCooldownScale: 0.92,
+    gravity: 4350,
+    jumpVelocity: -1140,
+    doubleJumpVelocity: -1000,
+    gantryClearanceOffset: -2,
+  },
+};
+
 export interface HudSnapshot {
   distance: number;
   bestDistance: number;
+  bestByDifficulty: Record<DifficultyId, number>;
   score: number;
   shards: number;
   shardStreak: number;
@@ -200,6 +263,8 @@ export interface HudSnapshot {
   dashRatio: number;
   biomeLabel: string;
   characterId: CharacterId;
+  difficulty: DifficultyId;
+  scoreMultiplier: number;
   isNewBest: boolean;
   deathReason: string;
 }
