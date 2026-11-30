@@ -1,0 +1,6 @@
+{
+  "name": "Suncrest Run",
+  "description": "High-speed rooftop parkour endless runner with double jumps, slides, air dashes, and shifting day-to-night skylines.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
